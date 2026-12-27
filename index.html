@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="description" content="A snake game for Meta Ray-Ban Display glasses controlled with arrow keys and the neural band." />
+<meta name="mrbd-web-app-capable" content="yes" />
+<link rel="icon" href="/favicon.png" />
+<title>Snake — Meta Ray-Ban Display</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background: #000;
+    color: #fff;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    overflow: hidden;
+  }
+  body {
+    display: grid;
+    place-items: center;
+  }
+  #root {
+    width: 600px;
+    height: 600px;
+    background: #000;
+    position: relative;
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+  }
+  canvas {
+    width: 600px;
+    height: 600px;
+    display: block;
+    background: #000;
+  }
+  .screen {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    text-align: center;
+    background: #000;
+    z-index: 10;
+  }
+  .hidden {
+    display: none !important;
+  }
+  h1 {
+    margin: 0 0 12px 0;
+    font-size: 40px;
+    letter-spacing: 2px;
+  }
+  p {
+    margin: 0 0 24px 0;
+    font-size: 20px;
+    color: #fff;
+  }
+  #score {
+    position: absolute;
+    top: 16px;
+    left: 16px;
+    font-size: 20px;
+    color: #fff;
+    z-index: 5;
+  }
+  #highscore {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    font-size: 20px;
+    color: #fff;
+    z-index: 5;
+  }
+  button {
+    font-family: inherit;
+    font-size: 20px;
+    padding: 14px 32px;
+    background: #fff;
+    color: #000;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    min-width: 140px;
+  }
+  button:focus-visible {
+    outline: 4px solid #0f0;
+    outline-offset: 2px;
+  }
+  button:active {
+    background: #ccc;
+  }
+  .hint {
+    position: absolute;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 16px;
+    color: #fff;
+    z-index: 5;
+  }
+</style>
+</head>
+<body>
+<div id="root">
+  <div id="score">0</div>
+  <div id="highscore">Best: 0</div>
+  <canvas id="game" width="600" height="600" aria-label="Snake game board" role="application" tabindex="0"></canvas>
+
+  <div id="startScreen" class="screen">
+    <div>
+      <h1>Snake</h1>
+      <p>Arrow keys to turn &bull; Neural band pinch / Enter to start</p>
+      <button id="btnStart" autofocus>Play</button>
+    </div>
+  </div>
+
+  <div id="gameOverScreen" class="screen hidden">
+    <div>
+      <h1>Game Over</h1>
+      <p id="finalScore">Score: 0</p>
+      <button id="btnRestart">Play Again</button>
+    </div>
+  </div>
+
+  <div class="hint">Use arrow keys to steer. Avoid walls and your own tail.</div>
+</div>
+<script>
+(function () {
+  const canvas = document.getElementById('game');
+  const scoreEl = document.getElementById('score');
+  const highEl = document.getElementById('highscore');
+  const startScreen = document.getElementById('startScreen');
+  const gameOverScreen = document.getElementById('gameOverScreen');
+  const finalScoreEl = document.getElementById('finalScore');
+  const btnStart = document.getElementById('btnStart');
+  const btnRestart = document.getElementById('btnRestart');
+
+  const COLS = 20;
+  const ROWS = 20;
+  const CELL = 30;
+  const START_TICK = 160;
+  const MIN_TICK = 60;
+
+  let state = 'start';
+  let score = 0;
+  let highScore = 0;
+  let tickMs = START_TICK;
+  let timer = null;
+  let snake = [];
+  let dir = {x: 1, y: 0};
+  let nextDir = {x: 1, y: 0};
+  let food = {x: 0, y: 0};
+  let gameOver = false;
+
+  function randomCell() {
+    return {x: Math.floor(Math.random() * COLS), y: Math.floor(Math.random() * ROWS)};
+  }
+
+  function placeFood() {
+    let cell;
+    do {
+      cell = randomCell();
+    } while (snake.some((s) => s.x === cell.x && s.y === cell.y));
+    food = cell;
+  }
+
+  function stopTimer() {
+    if (timer) {
+      clearInterval(timer);
+      timer = null;
+    }
+  }
+
+  function reset() {
+    snake = [{x: 10, y: 10}];
+    dir = {x: 1, y: 0};
+    nextDir = {x: 1, y: 0};
+    score = 0;
+    tickMs = START_TICK;
+    gameOver = false;
+    scoreEl.textContent = '0';
+    placeFood();
+    stopTimer();
+    timer = setInterval(tick, tickMs);
+    draw();
+  }
+
+  function endGame() {
+    gameOver = true;
+    stopTimer();
+    state = 'gameover';
+    if (score > highScore) {
+      highScore = score;
+      highEl.textContent = 'Best: ' + highScore;
+    }
+    finalScoreEl.textContent = 'Score: ' + score;
+    startScreen.classList.add('hidden');
+    gameOverScreen.classList.remove('hidden');
+    btnRestart.focus();
+    draw();
+  }
+
+  function showStart() {
+    state = 'start';
+    startScreen.classList.remove('hidden');
+    gameOverScreen.classList.add('hidden');
+    stopTimer();
+    btnStart.focus();
+    draw();
+  }
+
+  function startGame() {
+    if (state !== 'start') return;
+    history.pushState({screen: 'playing'}, '');
+    state = 'playing';
+    startScreen.classList.add('hidden');
+    gameOverScreen.classList.add('hidden');
+    canvas.focus();
+    reset();
+  }
+
+  function restartGame() {
+    if (state !== 'gameover') return;
+    history.replaceState({screen: 'playing'}, '');
+    state = 'playing';
+    startScreen.classList.add('hidden');
+    gameOverScreen.classList.add('hidden');
+    canvas.focus();
+    reset();
+  }
+
+  function tick() {
+    if (gameOver) {
+      stopTimer();
+      return;
+    }
+    dir = nextDir;
+    const head = snake[0];
+    let nx = head.x + dir.x;
+    let ny = head.y + dir.y;
+
+    if (nx < 0 || nx >= COLS || ny < 0 || ny >= ROWS) {
+      endGame();
+      return;
+    }
+    if (snake.some((s) => s.x === nx && s.y === ny)) {
+      endGame();
+      return;
+    }
+
+    const newHead = {x: nx, y: ny};
+    snake.unshift(newHead);
+
+    if (nx === food.x && ny === food.y) {
+      score += 1;
+      scoreEl.textContent = String(score);
+      tickMs = Math.max(MIN_TICK, START_TICK - score * 5);
+      stopTimer();
+      timer = setInterval(tick, tickMs);
+      placeFood();
+    } else {
+      snake.pop();
+    }
+    draw();
+  }
+
+  function draw() {
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, 600, 600);
+
+    ctx.fillStyle = '#ff4d4f';
+    ctx.beginPath();
+    ctx.arc(
+      food.x * CELL + CELL / 2,
+      food.y * CELL + CELL / 2,
+      CELL * 0.3,
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+
+    snake.forEach((cell, i) => {
+      ctx.fillStyle = i === 0 ? '#52c41a' : '#a3d9a5';
+      ctx.fillRect(cell.x * CELL + 1, cell.y * CELL + 1, CELL - 2, CELL - 2);
+    });
+  }
+
+  function onKey(e) {
+    if (state === 'playing') {
+      switch (e.key) {
+        case 'ArrowUp':
+          if (dir.y === 0) nextDir = {x: 0, y: -1};
+          e.preventDefault();
+          break;
+        case 'ArrowDown':
+          if (dir.y === 0) nextDir = {x: 0, y: 1};
+          e.preventDefault();
+          break;
+        case 'ArrowLeft':
+          if (dir.x === 0) nextDir = {x: -1, y: 0};
+          e.preventDefault();
+          break;
+        case 'ArrowRight':
+          if (dir.x === 0) nextDir = {x: 1, y: 0};
+          e.preventDefault();
+          break;
+        default:
+          break;
+      }
+      return;
+    }
+
+    // Menu screens: arrow keys cycle focus between visible focusable elements.
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      const focusable = Array.from(
+        document.querySelectorAll('button:not([hidden]), [tabindex="0"]:not([hidden])')
+      );
+      const visible = focusable.filter((el) => {
+        const rect = el.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+      });
+      if (visible.length === 0) return;
+      const current = document.activeElement;
+      const currentIndex = visible.indexOf(current);
+      let nextIndex;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+        nextIndex = (currentIndex + 1) % visible.length;
+      } else {
+        nextIndex = (currentIndex - 1 + visible.length) % visible.length;
+      }
+      visible[nextIndex]?.focus();
+    }
+  }
+
+  function onPopState(e) {
+    const named = e.state && e.state.screen;
+    if (named === 'playing') {
+      if (state !== 'playing') {
+        state = 'playing';
+        startScreen.classList.add('hidden');
+        gameOverScreen.classList.add('hidden');
+        canvas.focus();
+        if (timer === null) reset();
+      }
+    } else if (named === 'gameover') {
+      // gameover is reached via startGame->endGame, not via popstate normally
+    } else {
+      showStart();
+    }
+  }
+
+  btnStart.addEventListener('click', startGame);
+  btnRestart.addEventListener('click', restartGame);
+  window.addEventListener('keydown', onKey);
+  window.addEventListener('popstate', onPopState);
+
+  draw();
+  btnStart.focus();
+})();
+</script>
+</body>
+</html>
