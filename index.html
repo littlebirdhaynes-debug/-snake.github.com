@@ -272,6 +272,22 @@
     const ctx = canvas.getContext('2d');
     ctx.clearRect(0, 0, 600, 600);
 
+    // grid lines
+    ctx.strokeStyle = '#1a1a1a';
+    ctx.lineWidth = 1;
+    for (let x = 0; x <= COLS; x++) {
+      ctx.beginPath();
+      ctx.moveTo(x * CELL, 0);
+      ctx.lineTo(x * CELL, 600);
+      ctx.stroke();
+    }
+    for (let y = 0; y <= ROWS; y++) {
+      ctx.beginPath();
+      ctx.moveTo(0, y * CELL);
+      ctx.lineTo(600, y * CELL);
+      ctx.stroke();
+    }
+
     ctx.fillStyle = '#ff4d4f';
     ctx.beginPath();
     ctx.arc(
